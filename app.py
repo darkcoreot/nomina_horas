@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 import calendar
+import os
 import uuid
 from datetime import datetime
+
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
 from nomina_core import calcular_comprobante_mes, festivos_colombia_anio, mes_anterior
 
 app = Flask(__name__)
-app.secret_key = "dev-github-validador-nomina"
+app.secret_key = os.environ.get("SECRET_KEY", "dev-github-validador-nomina")
+
+# ... resto de MEMORIA_SESIONES, rutas y funciones ...
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    debug = os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
+    app.run(host="0.0.0.0", port=port, debug=debug)
 
 # Estado en memoria por sesión:
 # turnos_por_mes: {"YYYY-MM": {"YYYY-MM-DD": {"hora_inicio": str, "hora_fin": str, "es_descanso": bool}}}
