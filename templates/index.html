@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Validador de Turnos y Nómina</title>
+  <style>
+    :root { --bg:#f1f5f9; --card:#fff; --ink:#0f172a; --muted:#64748b; --line:#cbd5e1; --ok:#15803d; --fest:#fef3c7; --corte:#0f52ba; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); font-size:14px; }
+    .wrap { max-width:1240px; margin:0 auto; padding:12px; display:grid; gap:12px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; overflow:hidden; }
+    .row { display:flex; flex-wrap:wrap; gap:10px; align-items:end; justify-content:space-between; }
+    form.inline { display:flex; flex-wrap:wrap; gap:8px; align-items:end; width:100%; }
+    form.inline label { flex:1 1 150px; min-width:120px; }
+    label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+    input, select, button { font:inherit; padding:8px 10px; border-radius:7px; border:1px solid var(--line); background:#fff; color:var(--ink); width:100%; }
+    button { cursor:pointer; font-weight:600; width:auto; }
+    .btn-ok { background:var(--ok); border-color:var(--ok); color:#fff; }
+
+    .cal-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:4px; }
+    .cal-min { min-width:640px; }
+    .cal-hdr, .cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+    .cal-hdr div { text-align:center; font-weight:700; font-size:12px; color:var(--muted); padding:4px; }
+    .day { border:1px solid var(--line); border-radius:8px; min-height:84px; padding:6px; background:#fff; text-align:left; display:flex; flex-direction:column; justify-content:space-between; width:100%; }
+    .day.dom { background:#f8fafc; }
+    .day.fest { background:var(--fest); border-color:#f59e0b; }
+    .day.corte { outline:2px solid var(--corte); }
+    .day.post-corte { opacity:.6; border-style:dashed; }
+    .day-top { display:flex; justify-content:space-between; font-weight:700; font-size:12px; gap:4px; }
+    .badge-corte { font-size:10px; background:#dbeafe; color:#1e3a8a; padding:1px 5px; border-radius:4px; }
+    .tag { font-size:10px; padding:2px 5px; border-radius:5px; background:#e2e8f0; display:inline-block; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+    .tag.desc { background:#dbeafe; color:#1e40af; }
+    .tag.work { background:#dcfce7; color:#166534; }
+
+    .grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; min-width:260px; }
+    th, td { border-bottom:1px solid var(--line); padding:6px 4px; }
+    td.num, th.num { text-align:right; white-space:nowrap; }
+    .total { font-weight:800; font-size:15px; color:var(--ok); }
+
+    .arrastre-box { margin-top:10px; padding:8px 10px; border-radius:7px; background:#eff6ff; color:#1e3a8a; font-size:12px; display:grid; gap:6px; }
+    .chips { display:flex; flex-wrap:wrap; gap:6px; }
+    .chip { background:#dbeafe; border:1px solid #93c5fd; border-radius:6px; padding:2px 7px; font-size:11px; }
+
+    dialog { border:1px solid var(--line); border-radius:10px; padding:16px; width:min(420px,94vw); max-height:90dvh; overflow:auto; }
+    .modal-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:12px; }
+    .modal-actions button { width:100%; }
+
+    @media (max-width: 640px) {
+      .wrap { padding:10px; gap:10px; }
+      form.inline > button { width:100%; }
+      .row > form[action="/reset"] button { width:100%; }
+    }
+    @media print { .no-print { display:none !important; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card no-print">
+      <div class="row">
+        <div>
+          <h2 style="margin:0">Validador de Malla y Comprobante de Nómina</h2>
+          <div style="color:var(--muted);font-size:12px">
+            Memoria por mes · Corte activo: día {{ corte_efectivo }} de {{ dias_en_mes }} · Arrastre automático desde {{ clave_prev }}
+          </div>
+        </div>
+        <form action="/reset" method="post">
+          <input type="hidden" name="anio" value="{{ anio }}">
+          <input type="hidden" name="mes" value="{{ mes }}">
+          <button type="submit">Limpiar mes {{ clave_mes }}</button>
+        </form>
+      </div>
+
+      <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+
+      <div class="row">
+        <form action="/perfil" method="post" class="inline">
+          <input type="hidden" name="anio" value="{{ anio }}">
+          <input type="hidden" name="mes" value="{{ mes }}">
+          <label>Nombre completo
+            <input type="text" name="nombre" value="{{ estado.nombre }}" placeholder="Ej. Camilo Pérez" required>
+          </label>
+          <label>Salario base (COP)
+            <input type="number" name="salario_base" step="1000" min="0" value="{{ estado.salario_base|int }}" required>
+          </label>
+          <label>Fecha de corte
+            <select name="dia_corte">
+              <option value="0" {% if corte_actual == 0 %}selected{% endif %}>Mes completo (1–{{ dias_en_mes }})</option>
+              {% for dc in [15, 20, 25, 26, 28, 30] %}
+                <option value="{{ dc }}" {% if corte_actual == dc %}selected{% endif %}>Día {{ dc }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button type="submit" class="btn-ok">Guardar y abrir calendario</button>
+        </form>
+
+        <form action="/" method="get" class="inline">
+          <label>Año <input type="number" name="anio" value="{{ anio }}" min="2025" max="2035"></label>
+          <label>Mes
+            <select name="mes">
+              {% for m in range(1, 13) %}
+                <option value="{{ m }}" {% if m == mes %}selected{% endif %}>{{ "%02d"|format(m) }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button type="submit">Cambiar mes</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin:0 0 10px">Calendario {{ clave_mes }} · Corte en día {{ corte_efectivo }}</h3>
+      <div class="cal-scroll">
+        <div class="cal-min">
+          <div class="cal-hdr">
+            <div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div>
+          </div>
+          <div class="cal-grid">
+            {% for _ in range(primer_dia_semana) %}<div></div>{% endfor %}
+            {% for d in dias_calendario %}
+              <button
+                type="button"
+                class="day {% if d.es_domingo %}dom{% endif %} {% if d.festivo %}fest{% endif %} {% if d.es_corte %}corte{% endif %} {% if d.fuera_de_corte %}post-corte{% endif %}"
+                onclick="abrirDia('{{ d.fecha }}', '{{ d.turno.hora_inicio }}', '{{ d.turno.hora_fin }}', {{ 'true' if d.turno.es_descanso else 'false' }})"
+              >
+                <div class="day-top">
+                  <span>{{ d.dia }}</span>
+                  <span>
+                    {% if d.es_corte %}<span class="badge-corte">CORTE</span>{% endif %}
+                    {% if d.festivo %}<span title="{{ d.festivo }}">FEST</span>{% endif %}
+                  </span>
+                </div>
+                <div>
+                  {% if d.fecha in estado.compensatorios %}
+                    <span class="tag desc">COMPENSATORIO</span>
+                  {% elif d.turno.es_descanso %}
+                    <span class="tag desc">DESCANSO</span>
+                  {% elif d.turno.hora_inicio and d.turno.hora_fin %}
+                    <span class="tag work">{{ d.turno.hora_inicio }} - {{ d.turno.hora_fin }}</span>
+                  {% else %}
+                    <span class="tag">Sin programar</span>
+                  {% endif %}
+                </div>
+              </button>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {% if comprobante %}
+      <section class="card">
+        <div class="row">
+          <div>
+            <h3 style="margin:0">Comprobante de Nómina · {{ estado.nombre }}</h3>
+            <div style="color:var(--muted);font-size:12px">
+              Período {{ clave_mes }} (corte día {{ comprobante.dia_corte }} de {{ comprobante.dias_en_mes }}) · Días laborados: {{ comprobante.dias_laborados }} · Valor hora base: ${{ "{:,.0f}".format(comprobante.valor_hora) }}
+            </div>
+          </div>
+          <button type="button" class="no-print" onclick="window.print()">Imprimir / Guardar PDF</button>
+        </div>
+
+        {% if comprobante.es_corte_parcial %}
+          <div class="arrastre-box">
+            <div>
+              <strong>Arrastre entrante ({{ clave_prev }} post-corte):</strong>
+              {{ comprobante.dias_arrastre_entrante }} día(s) laborados · {{ comprobante.horas_arrastre_entrante }} h sumadas a este informe.
+            </div>
+            {% if arrastre_prev_dias %}
+              <div class="chips">
+                {% for item in arrastre_prev_dias %}
+                  <span class="chip">
+                    {{ item.fecha }}:
+                    {% if item.turno.es_descanso %}DESCANSO{% else %}{{ item.turno.hora_inicio }}–{{ item.turno.hora_fin }}{% endif %}
+                  </span>
+                {% endfor %}
+              </div>
+            {% endif %}
+            <div>
+              <strong>Arrastre saliente ({{ clave_mes }} días {{ comprobante.dia_corte + 1 }}–{{ comprobante.dias_en_mes }}):</strong>
+              {{ comprobante.dias_posteriores_corte }} día(s) · {{ comprobante.horas_posteriores_corte }} h reservadas para el siguiente ciclo.
+            </div>
+          </div>
+        {% endif %}
+
+        <div class="grid-2" style="margin-top:12px">
+          <div>
+            <h4>Horas clasificadas (arrastre + corte)</h4>
+            <div class="table-wrap">
+              <table>
+                <tr><td>Total horas laboradas</td><td class="num">{{ comprobante.horas.total }} h</td></tr>
+                <tr><td>Ordinaria diurna</td><td class="num">{{ comprobante.horas.ordinaria_diurna }} h</td></tr>
+                <tr><td>Recargo nocturno (19:00–06:00)</td><td class="num">{{ comprobante.horas.recargo_nocturno }} h</td></tr>
+                <tr><td>Dominical / Festivo</td><td class="num">{{ comprobante.horas.dominical_festivo }} h</td></tr>
+                <tr><td>Extra diurna</td><td class="num">{{ comprobante.horas.extra_diurna }} h</td></tr>
+                <tr><td>Extra nocturna</td><td class="num">{{ comprobante.horas.extra_nocturna }} h</td></tr>
+                <tr><td>Extra dom/fest</td><td class="num">{{ comprobante.horas.extra_dom_fest }} h</td></tr>
+                <tr><td>Almuerzo no remunerado</td><td class="num">{{ comprobante.horas.almuerzo_no_remunerado }} h</td></tr>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h4>Detalle de liquidación</h4>
+            <div class="table-wrap">
+              <table>
+                <tr><td>Salario base (corte / 30 días)</td><td class="num">${{ "{:,.0f}".format(comprobante.salario_proporcional) }}</td></tr>
+                <tr><td>Recargos y horas extras</td><td class="num">${{ "{:,.0f}".format(comprobante.recargos_y_extras) }}</td></tr>
+                <tr><td>IBC salarial (base cotización)</td><td class="num">${{ "{:,.0f}".format(comprobante.ibc) }}</td></tr>
+                <tr><td>Auxilio de transporte</td><td class="num">${{ "{:,.0f}".format(comprobante.auxilio_transporte) }}</td></tr>
+                <tr><td>Total devengado</td><td class="num">${{ "{:,.0f}".format(comprobante.total_devengado) }}</td></tr>
+                <tr><td>Deducción Salud (4%)</td><td class="num">-${{ "{:,.0f}".format(comprobante.ded_salud) }}</td></tr>
+                <tr><td>Deducción Pensión (4%)</td><td class="num">-${{ "{:,.0f}".format(comprobante.ded_pension) }}</td></tr>
+                <tr><td>Días compensatorios</td><td class="num">{{ comprobante.dias_compensatorios }}</td></tr>
+                <tr><td class="total">Neto a pagar</td><td class="num total">${{ "{:,.0f}".format(comprobante.neto_pagar) }}</td></tr>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    {% endif %}
+  </div>
+
+  <dialog id="dlgTurno">
+    <h3 id="dlgTitulo" style="margin:0 0 10px"></h3>
+    <div class="row" style="justify-content:flex-start">
+      <label style="flex:1 1 140px">Entrada <input type="time" id="inpIni" value="06:00"></label>
+      <label style="flex:1 1 140px">Salida <input type="time" id="inpFin" value="14:00"></label>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn-ok" onclick="enviarTurno('guardar')">Guardar horario</button>
+      <button type="button" onclick="enviarTurno('descanso')">Descanso</button>
+      <button type="button" onclick="enviarTurno('compensatorio')">Compensatorio</button>
+      <button type="button" onclick="enviarTurno('limpiar')">Quitar</button>
+      <button type="button" onclick="dlg.close()" style="grid-column:1 / -1">Cerrar</button>
+    </div>
+  </dialog>
+
+  <script>
+    const dlg = document.getElementById('dlgTurno');
+    let fechaActiva = '';
+
+    function abrirDia(fecha, ini, fin, esDesc) {
+      fechaActiva = fecha;
+      document.getElementById('dlgTitulo').textContent = `Programar ${fecha}`;
+      document.getElementById('inpIni').value = ini || '06:00';
+      document.getElementById('inpFin').value = fin || '14:00';
+      dlg.showModal();
+    }
+
+    async function enviarTurno(accion) {
+      const payload = {
+        fecha: fechaActiva,
+        accion,
+        hora_inicio: document.getElementById('inpIni').value,
+        hora_fin: document.getElementById('inpFin').value,
+      };
+      const res = await fetch('/api/turno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) location.reload();
+    }
+  </script>
+</body>
+</html>
